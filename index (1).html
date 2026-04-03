@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 Plant Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body data-theme="dark">
+
+  <!-- Decorative background grid -->
+  <div class="bg-grid" aria-hidden="true"></div>
+  <!-- Ambient glow orbs -->
+  <div class="orb orb-1" aria-hidden="true"></div>
+  <div class="orb orb-2" aria-hidden="true"></div>
+  <div class="orb orb-3" aria-hidden="true"></div>
+
+  <div class="container">
+
+    <!-- ── Topbar ── -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <circle cx="14" cy="14" r="13" stroke="currentColor" stroke-width="1.5" opacity="0.4"/>
+            <circle cx="14" cy="14" r="5" fill="currentColor"/>
+            <line x1="14" y1="1" x2="14" y2="7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="14" y1="21" x2="14" y2="27" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="1" y1="14" x2="7" y2="14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="21" y1="14" x2="27" y2="14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Plant Monitor <span class="title-tag">ESP32</span></h1>
+          <p class="subtitle">Live USB serial telemetry &amp; control</p>
+        </div>
+      </div>
+      <div class="connection-panel">
+        <button id="themeToggleBtn" class="secondary icon-btn" title="Toggle theme">
+          <span class="theme-icon">☀</span>
+        </button>
+        <button id="connectBtn">⚡ Connect</button>
+        <button id="disconnectBtn" class="secondary" disabled>Disconnect</button>
+        <span id="statusBadge" class="badge offline">
+          <span class="badge-dot"></span>Disconnected
+        </span>
+      </div>
+    </header>
+
+    <!-- ── Stat Cards ── -->
+    <section class="grid stats-grid" aria-label="Sensor readings">
+
+      <div class="stat-card" data-sensor="temp">
+        <div class="stat-header">
+          <span class="stat-icon">🌡️</span>
+          <span class="stat-label">Temperature</span>
+        </div>
+        <div class="stat-value">
+          <span id="tempValue">--</span>
+          <span class="stat-unit">°C</span>
+        </div>
+        <div class="stat-bar-track"><div class="stat-bar" id="tempBar"></div></div>
+        <div class="stat-meta muted">DHT11 sensor</div>
+      </div>
+
+      <div class="stat-card" data-sensor="hum">
+        <div class="stat-header">
+          <span class="stat-icon">💧</span>
+          <span class="stat-label">Humidity</span>
+        </div>
+        <div class="stat-value">
+          <span id="humidityValue">--</span>
+          <span class="stat-unit">%</span>
+        </div>
+        <div class="stat-bar-track"><div class="stat-bar" id="humBar"></div></div>
+        <div class="stat-meta muted">DHT11 sensor</div>
+      </div>
+
+      <div class="stat-card" data-sensor="soil">
+        <div class="stat-header">
+          <span class="stat-icon">🌱</span>
+          <span class="stat-label">Soil Moisture</span>
+        </div>
+        <div class="stat-value">
+          <span id="soilValue">--</span>
+          <span class="stat-unit">%</span>
+        </div>
+        <div class="stat-bar-track"><div class="stat-bar" id="soilBar"></div></div>
+        <div class="stat-meta muted">Raw ADC: <span id="soilRawValue" class="mono">--</span></div>
+      </div>
+
+      <div class="stat-card" data-sensor="air">
+        <div class="stat-header">
+          <span class="stat-icon">🌫️</span>
+          <span class="stat-label">Air Quality</span>
+        </div>
+        <div class="stat-value">
+          <span id="airValue">--</span>
+          <span class="stat-unit">ppm</span>
+        </div>
+        <div class="stat-bar-track"><div class="stat-bar" id="airBar"></div></div>
+        <div class="stat-meta muted">MQ135 · <span id="airQualLabel">Waiting…</span></div>
+      </div>
+
+    </section>
+
+    <!-- ── Automation Conditions Panel ── -->
+    <div class="card automation-panel">
+      <div class="automation-panel-header">
+        <div>
+          <h2>Automation Rules</h2>
+          <p class="muted">Conditions that trigger automatic control — evaluated every 2 s</p>
+        </div>
+        <span class="auto-engine-badge" id="autoEngineBadge">ENGINE ACTIVE</span>
+      </div>
+      <div class="conditions-grid">
+
+        <!-- Pump conditions -->
+        <div class="condition-group">
+          <div class="condition-group-title">
+            <span>💦</span> Pump Triggers
+          </div>
+          <div class="condition-row" id="cond-soil-dry">
+            <span class="cond-icon">○</span>
+            <div class="cond-text">
+              <span class="cond-name">Soil too dry</span>
+              <span class="cond-detail">Soil &lt; 30% → Pump ON</span>
+            </div>
+            <span class="cond-value" id="condSoilDryVal">--</span>
+          </div>
+          <div class="condition-row" id="cond-soil-wet">
+            <span class="cond-icon">○</span>
+            <div class="cond-text">
+              <span class="cond-name">Soil saturated</span>
+              <span class="cond-detail">Soil &gt; 55% → Pump OFF</span>
+            </div>
+            <span class="cond-value" id="condSoilWetVal">--</span>
+          </div>
+        </div>
+
+        <!-- Fan conditions -->
+        <div class="condition-group">
+          <div class="condition-group-title">
+            <span>🌀</span> Fan Triggers <span class="cond-or-badge">ANY triggers ON · ALL clear = OFF</span>
+          </div>
+          <div class="condition-row" id="cond-temp">
+            <span class="cond-icon">○</span>
+            <div class="cond-text">
+              <span class="cond-name">High temperature</span>
+              <span class="cond-detail">Temp &gt; 28°C → Fan ON</span>
+            </div>
+            <span class="cond-value" id="condTempVal">--</span>
+          </div>
+          <div class="condition-row" id="cond-hum">
+            <span class="cond-icon">○</span>
+            <div class="cond-text">
+              <span class="cond-name">High humidity</span>
+              <span class="cond-detail">Humidity &gt; 70% → Fan ON</span>
+            </div>
+            <span class="cond-value" id="condHumVal">--</span>
+          </div>
+          <div class="condition-row" id="cond-air">
+            <span class="cond-icon">○</span>
+            <div class="cond-text">
+              <span class="cond-name">Poor air quality</span>
+              <span class="cond-detail">Air &gt; 700 ppm → Fan ON</span>
+            </div>
+            <span class="cond-value" id="condAirVal">--</span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ── Controls + Log ── -->
+    <section class="grid controls-grid">
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Actuators</h2>
+          <p>Auto mode runs automatically · Manual overrides auto</p>
+        </div>
+        <div class="controls">
+
+          <!-- Pump -->
+          <div class="control-item" id="pumpControlItem">
+            <div class="control-info">
+              <span class="control-icon">💦</span>
+              <div>
+                <h3>Water Pump</h3>
+                <p class="muted" id="pumpSubtitle">Relay 1 · GPIO 26</p>
+              </div>
+            </div>
+            <div class="actuator-controls">
+              <div class="mode-toggle-group">
+                <button id="pumpAutoBtn" class="mode-btn mode-auto active" disabled title="Let soil sensor control the pump">AUTO</button>
+                <button id="pumpManualBtn" class="mode-btn mode-manual" disabled title="Take manual control">MANUAL</button>
+              </div>
+              <button id="pumpBtn" class="toggle off" disabled>Pump ON</button>
+            </div>
+          </div>
+
+          <!-- Fan -->
+          <div class="control-item" id="fanControlItem">
+            <div class="control-info">
+              <span class="control-icon">🌀</span>
+              <div>
+                <h3>Ventilation Fan</h3>
+                <p class="muted" id="fanSubtitle">Relay 2 · GPIO 27</p>
+              </div>
+            </div>
+            <div class="actuator-controls">
+              <div class="mode-toggle-group">
+                <button id="fanAutoBtn" class="mode-btn mode-auto active" disabled title="Let sensors control the fan">AUTO</button>
+                <button id="fanManualBtn" class="mode-btn mode-manual" disabled title="Take manual control">MANUAL</button>
+              </div>
+              <button id="fanBtn" class="toggle off" disabled>Fan ON</button>
+            </div>
+          </div>
+
+          <div class="control-item last-update-row">
+            <span class="muted">Last update</span>
+            <span id="lastUpdateValue" class="mono">Waiting…</span>
+          </div>
+
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Serial Log</h2>
+          <p>Incoming ESP32 messages</p>
+        </div>
+        <pre id="logBox" class="log-box"></pre>
+      </div>
+
+    </section>
+
+    <!-- ── Charts ── -->
+    <section class="charts-section" aria-label="Sensor charts">
+
+      <div class="charts-row-top">
+
+        <!-- Temperature & Humidity -->
+        <div class="chart-card" id="chartCardTempHum">
+          <div class="chart-card-header">
+            <div class="chart-title-group">
+              <span class="chart-dot" style="--dot-color:#38bdf8"></span>
+              <span class="chart-dot" style="--dot-color:#22c55e"></span>
+              <h2>Temp &amp; Humidity</h2>
+            </div>
+            <div class="chart-badges">
+              <span class="chip chip-blue">°C</span>
+              <span class="chip chip-green">%RH</span>
+            </div>
+          </div>
+          <div class="chart-canvas-wrap">
+            <canvas id="tempHumidityChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Soil Moisture -->
+        <div class="chart-card" id="chartCardSoil">
+          <div class="chart-card-header">
+            <div class="chart-title-group">
+              <span class="chart-dot" style="--dot-color:#f59e0b"></span>
+              <h2>Soil Moisture</h2>
+            </div>
+            <span class="chip chip-amber">%</span>
+          </div>
+          <div class="chart-canvas-wrap">
+            <canvas id="soilChart"></canvas>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Air Quality — full width -->
+      <div class="chart-card chart-card-wide" id="chartCardAir">
+        <div class="chart-card-header">
+          <div class="chart-title-group">
+            <span class="chart-dot" style="--dot-color:#a78bfa"></span>
+            <h2>Air Quality <span class="title-tag">MQ135</span></h2>
+          </div>
+          <div class="chart-badges">
+            <span class="chip chip-purple">CO₂ equiv. ppm</span>
+            <span class="air-quality-pill" id="aqPill">—</span>
+          </div>
+        </div>
+        <div class="chart-canvas-wrap chart-canvas-wide">
+          <canvas id="airChart"></canvas>
+        </div>
+      </div>
+
+    </section>
+
+  </div><!-- /container -->
+
+  <script src="app.js"></script>
+</body>
+</html>
